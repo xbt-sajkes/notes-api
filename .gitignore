@@ -1,0 +1,8 @@
+# дані й секрети живуть лише на сервері
+keys.json
+keys.json.tmp
+notes.json
+notes.json.tmp
+__pycache__/
+*.pyc
+.DS_Store
