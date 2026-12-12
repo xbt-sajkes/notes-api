@@ -32,7 +32,7 @@ class NoteStore:
         for n in notes:
             n.setdefault("tag", "")
             n.setdefault("pinned", False)
-            n.setdefault("created_at", None)
+            n.setdefault("created_at", n.pop("created", None))  # у лабі 5 поле звалося created
             n.setdefault("updated_at", n["created_at"])
         return notes
 
