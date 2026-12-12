@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Нотатки і курси — Меньок С., КІСК-12</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --ink:#1d1d1f; --muted:#6b6b70; --line:#e3e1dc;
+          --accent:#1f5eff; --accent-soft:#e8eeff; --danger:#c62828; --ok:#1b7f3b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background:var(--bg); color:var(--ink); }
+  header { padding:20px 24px; border-bottom:1px solid var(--line); background:var(--card);
+           display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; }
+  header h1 { font-size:18px; margin:0; }
+  header small { color:var(--muted); }
+  main { max-width:1100px; margin:0 auto; padding:24px; display:grid; gap:20px;
+         grid-template-columns: 1.3fr 1fr; }
+  @media (max-width: 850px) { main { grid-template-columns:1fr; } }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; }
+  h2 { font-size:16px; margin:0 0 12px; }
+  input, select, textarea, button { font:inherit; }
+  input, select, textarea { border:1px solid var(--line); border-radius:8px; padding:8px 10px;
+                            background:#fff; width:100%; }
+  textarea { resize:vertical; min-height:60px; }
+  button { border:0; border-radius:8px; padding:8px 14px; cursor:pointer;
+           background:var(--accent); color:#fff; white-space:nowrap; }
+  button.ghost { background:var(--accent-soft); color:var(--accent); }
+  button.danger { background:transparent; color:var(--danger); padding:4px 8px; }
+  button.link { background:transparent; color:var(--accent); padding:4px 8px; }
+  .row { display:flex; gap:8px; align-items:center; }
+  .keybox { display:flex; gap:8px; align-items:center; }
+  .keybox input { width:280px; }
+  .status { font-size:13px; }
+  .status.ok { color:var(--ok); } .status.err { color:var(--danger); }
+  .note { border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-top:10px; }
+  .note.pinned { border-color:var(--accent); background:var(--accent-soft); }
+  .note .meta { font-size:12px; color:var(--muted); display:flex; gap:10px; align-items:center;
+                flex-wrap:wrap; margin-top:6px; }
+  .tag { background:#efece6; border-radius:6px; padding:1px 7px; font-size:12px; }
+  .stack { display:grid; gap:8px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td, th { padding:6px 4px; border-bottom:1px solid var(--line); text-align:left; }
+  td.num { text-align:right; font-variant-numeric: tabular-nums; }
+  .scroll { max-height:340px; overflow:auto; margin-top:10px; }
+  .result { font-size:22px; font-weight:600; margin-top:10px; font-variant-numeric: tabular-nums; }
+  .hint { color:var(--muted); font-size:13px; }
+  footer { text-align:center; color:var(--muted); font-size:13px; padding:10px 0 30px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Нотатки і курси валют</h1>
+    <small>Меньок Сергій, КІСК-12 · курсова з МІТ</small>
+  </div>
+  <div class="keybox">
+    <input id="key" type="password" placeholder="Ключ API (X-API-Key)" autocomplete="off">
+    <button id="saveKey">Зберегти</button>
+    <span id="keyStatus" class="status"></span>
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>Нотатки</h2>
+    <form id="newNote" class="stack">
+      <textarea id="noteText" placeholder="Текст нотатки" required></textarea>
+      <div class="row">
+        <input id="noteTag" placeholder="Тег (необов'язково)">
+        <button type="submit">Додати</button>
+      </div>
+    </form>
+    <div class="row" style="margin-top:14px">
+      <input id="search" placeholder="Пошук у нотатках">
+      <select id="tagFilter" style="max-width:180px"><option value="">Усі теги</option></select>
+    </div>
+    <div id="stats" class="hint" style="margin-top:8px"></div>
+    <div id="notes"></div>
+  </section>
+
+  <div class="stack" style="gap:20px; align-content:start">
+    <section>
+      <h2>Конвертер (курс НБУ)</h2>
+      <div class="row">
+        <input id="amount" type="number" value="100" min="0" step="any" style="max-width:110px">
+        <select id="from"></select>
+        <span>→</span>
+        <select id="to"></select>
+      </div>
+      <div id="convResult" class="result"></div>
+      <div id="ratesMeta" class="hint"></div>
+    </section>
+
+    <section>
+      <h2>Курси валют НБУ</h2>
+      <input id="rateSearch" placeholder="Пошук: USD, євро…">
+      <div class="scroll">
+        <table><tbody id="rates"></tbody></table>
+      </div>
+      <div class="hint" style="margin-top:8px">«Зберегти» створює нотатку з поточним курсом.</div>
+    </section>
+  </div>
+</main>
+
+<footer id="version">…</footer>
+
+<script>
+const API = "https://api.serhii-menok.politechlinux.webuniverseua.com";
+const $ = (id) => document.getElementById(id);
+let apiKey = localStorage.getItem("apiKey") || "";
+let allRates = [];
+$("key").value = apiKey;
+
+// Усі запити до API проходять через цю функцію: вона додає X-API-Key.
+async function api(path, options = {}) {
+  const res = await fetch(API + path, {
+    ...options,
+    headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { status: res.status });
+  return data;
+}
+
+function setStatus(text, ok) {
+  $("keyStatus").textContent = text;
+  $("keyStatus").className = "status " + (ok ? "ok" : "err");
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+}
+
+// ---------- нотатки ----------
+async function loadNotes() {
+  const params = new URLSearchParams();
+  if ($("search").value) params.set("q", $("search").value);
+  if ($("tagFilter").value) params.set("tag", $("tagFilter").value);
+  const data = await api("/notes?" + params);
+  $("notes").innerHTML = data.notes.map(n => `
+    <div class="note ${n.pinned ? "pinned" : ""}">
+      <div>${esc(n.text)}</div>
+      <div class="meta">
+        ${n.tag ? `<span class="tag">${esc(n.tag)}</span>` : ""}
+        <span>#${n.id}</span>
+        <button class="link" onclick="togglePin(${n.id}, ${n.pinned})">${n.pinned ? "Відкріпити" : "Закріпити"}</button>
+        <button class="link" onclick="editNote(${n.id})">Змінити</button>
+        <button class="danger" onclick="deleteNote(${n.id})">Видалити</button>
+      </div>
+    </div>`).join("") || `<p class="hint">Нотаток немає.</p>`;
+  loadStats();
+}
+
+async function loadStats() {
+  const s = await api("/notes/stats");
+  $("stats").textContent = `Усього: ${s.total}, закріплених: ${s.pinned}`;
+  const current = $("tagFilter").value;
+  const tags = Object.keys(s.by_tag).filter(t => t !== "(без тегу)");
+  $("tagFilter").innerHTML = `<option value="">Усі теги</option>` +
+    tags.map(t => `<option ${t === current ? "selected" : ""}>${esc(t)}</option>`).join("");
+}
+
+$("newNote").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await api("/notes", { method: "POST",
+    body: JSON.stringify({ text: $("noteText").value, tag: $("noteTag").value }) });
+  $("noteText").value = ""; $("noteTag").value = "";
+  loadNotes();
+});
+
+async function editNote(id) {
+  const note = await api(`/notes/${id}`);
+  const text = prompt("Новий текст нотатки:", note.text);
+  if (text === null) return;
+  await api(`/notes/${id}`, { method: "PUT", body: JSON.stringify({ text }) });
+  loadNotes();
+}
+
+async function deleteNote(id) {
+  await api(`/notes/${id}`, { method: "DELETE" });
+  loadNotes();
+}
+
+async function togglePin(id, pinned) {
+  await api(`/notes/${id}/pin`, { method: pinned ? "DELETE" : "POST" });
+  loadNotes();
+}
+
+let searchTimer;
+$("search").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadNotes, 300); });
+$("tagFilter").addEventListener("change", loadNotes);
+
+// ---------- курси ----------
+async function loadRates() {
+  const data = await api("/rates");
+  allRates = data.rates;
+  const opts = `<option>UAH</option>` + allRates.map(r => `<option>${r.code}</option>`).join("");
+  $("from").innerHTML = opts; $("to").innerHTML = opts;
+  $("from").value = "USD"; $("to").value = "UAH";
+  $("ratesMeta").textContent = `Дата курсу: ${allRates[0]?.date || "—"}` +
+    (data.meta.stale ? " · НБУ недоступний, показано збережені дані" : "");
+  renderRates(); convert();
+}
+
+function renderRates() {
+  const q = $("rateSearch").value.toLowerCase();
+  $("rates").innerHTML = allRates
+    .filter(r => !q || r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q))
+    .map(r => `<tr><td><b>${r.code}</b></td><td>${esc(r.name)}</td>
+               <td class="num">${r.rate.toFixed(4)}</td>
+               <td><button class="link" onclick="saveRate('${r.code}')">Зберегти</button></td></tr>`).join("");
+}
+
+async function convert() {
+  const amount = $("amount").value;
+  if (!amount || amount <= 0) { $("convResult").textContent = ""; return; }
+  try {
+    const p = new URLSearchParams({ from: $("from").value, to: $("to").value, amount });
+    const c = await api("/convert?" + p);
+    $("convResult").textContent = `${c.amount} ${c.from} = ${c.result.toLocaleString("uk-UA")} ${c.to}`;
+  } catch (e) { $("convResult").textContent = e.message; }
+}
+
+async function saveRate(code) {
+  await api("/notes/from-rate", { method: "POST", body: JSON.stringify({ code }) });
+  loadNotes();
+}
+
+$("rateSearch").addEventListener("input", renderRates);
+["amount", "from", "to"].forEach(id => $(id).addEventListener("input", convert));
+
+// ---------- запуск ----------
+async function start() {
+  if (!apiKey) { setStatus("Введіть ключ", false); return; }
+  try {
+    const me = await api("/me");
+    setStatus(`✓ ${me.api_key_name}`, true);
+    await Promise.all([loadNotes(), loadRates().catch(e => $("ratesMeta").textContent = e.message)]);
+  } catch (e) {
+    setStatus(e.status === 401 ? "Неправильний ключ" : e.message, false);
+    $("notes").innerHTML = "";
+  }
+}
+
+$("saveKey").addEventListener("click", () => {
+  apiKey = $("key").value.trim();
+  localStorage.setItem("apiKey", apiKey);
+  start();
+});
+
+// /version — службовий, ключ не потрібен
+fetch(API + "/version").then(r => r.json())
+  .then(v => $("version").textContent = `API v${v.version} · commit ${v.git_commit}`)
+  .catch(() => $("version").textContent = "API недоступне");
+
+start();
+</script>
+</body>
+</html>
