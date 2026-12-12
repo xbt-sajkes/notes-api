@@ -1,0 +1,19 @@
+# /etc/systemd/system/notes-api.service
+[Unit]
+Description=Notes & Rates API (курсова МІТ)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/notes-api
+ExecStart=/usr/bin/python3 /home/ubuntu/notes-api/app.py
+Environment=API_HOST=127.0.0.1
+Environment=API_PORT=8000
+Environment=ALLOWED_ORIGINS=https://serhii-menok.politechlinux.webuniverseua.com
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
